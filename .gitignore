@@ -1,0 +1,19 @@
+# 依賴與建置產物
+node_modules/
+frontend/dist/
+frontend/public/pdfjs/
+frontend/test-results/
+frontend/playwright-report/
+backend/.venv/
+__pycache__/
+.pytest_cache/
+# 本機資料目錄（PDF 與 SQLite）
+data/
+*.sqlite
+
+# 閱讀器專用的 Codex OAuth 狀態，不隨備份匯出
+codex-oauth/
+
+# 本機設定與金鑰
+.env
+.env.local

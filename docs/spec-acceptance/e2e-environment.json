@@ -1,0 +1,9 @@
+{
+  "platform": "linux",
+  "arch": "x64",
+  "provider": "fake",
+  "model": "fake-deterministic-v1",
+  "release": "7.2.15-4-omarchy",
+  "browser": "158.0.8127.107",
+  "node": "v26.14.0"
+}
