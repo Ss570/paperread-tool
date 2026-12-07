@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import mimetypes
 import os
 import sqlite3
 import tempfile
@@ -379,6 +380,23 @@ def build_chat_context(conn, card_id: str) -> str:
 
 
 # ---------------------------------------------------------------- App
+# Windows 的 mimetypes 會讀登錄檔，常把 .mjs 對應成 text/plain。瀏覽器對 module script
+# 做嚴格 MIME 檢查，會拒絕執行 PDF.js worker，於是 PDF 永遠載不進來。明確覆寫這些型別。
+WEB_MIME_TYPES = {
+    ".js": "text/javascript",
+    ".mjs": "text/javascript",
+    ".css": "text/css",
+    ".json": "application/json",
+    ".wasm": "application/wasm",
+    ".svg": "image/svg+xml",
+}
+
+
+def _register_web_mime_types() -> None:
+    for suffix, mime in WEB_MIME_TYPES.items():
+        mimetypes.add_type(mime, suffix)
+
+
 def create_app(data_dir: str | Path | None = None, provider=None, static_dir: str | Path | None = None) -> FastAPI:
     data_dir = Path(data_dir or os.environ.get("PAPERREAD_DATA", "data")).resolve()
     db.init_db(data_dir)
@@ -1229,6 +1247,7 @@ def create_app(data_dir: str | Path | None = None, provider=None, static_dir: st
                             background=BackgroundTask(os.unlink, tmp))
 
     # ---- 前端靜態檔
+    _register_web_mime_types()
     sd = Path(static_dir) if static_dir else Path(__file__).resolve().parents[2] / "frontend" / "dist"
     if sd.is_dir():
         app.mount("/", StaticFiles(directory=sd, html=True), name="static")
