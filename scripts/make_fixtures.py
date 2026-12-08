@@ -124,6 +124,42 @@ def draw_reading_fixtures(out: Path) -> None:
     blank.save()
 
 
+def draw_citations_fixture(out: Path) -> None:
+    """citations.pdf：單欄，第 1 頁內文含 [1]、[2, 3] 引用，第 2 頁為 References 清單，供引用跳轉測試。"""
+    c = canvas.Canvas(str(out / "citations.pdf"), pagesize=letter, invariant=1)
+    c.setTitle("Citation Linking Test (fixture)")
+    c.setAuthor("fixture")
+    c.setCreator("paperread fixtures")
+    c.setFont("LiberationSans-Bold", 14)
+    c.drawString(54, H - 72, "Citation Linking Test (fixture)")
+    c.setFont(FONT, SIZE)
+    y = TOP
+    for p in (
+        "Foundational pretraining methods [1] established the baseline approach.",
+        "Later extensions [2, 3] improved both accuracy and efficiency significantly.",
+    ):
+        for line in simpleSplit(p, FONT, SIZE, 558 - 54):
+            c.drawString(54, y, line)
+            y -= LEAD
+        y -= LEAD * 0.8
+    c.showPage()
+    c.setFont("LiberationSans-Bold", 14)
+    c.drawString(54, H - 72, "References")
+    c.setFont(FONT, SIZE)
+    y = TOP
+    for p in (
+        "[1] Alice Smith. Foundational pretraining methods. 2019.",
+        "[2] Bob Jones. Accuracy improvements for pretraining. 2020.",
+        "[3] Carol Lee. Efficient training at scale. 2021.",
+    ):
+        for line in simpleSplit(p, FONT, SIZE, 558 - 54):
+            c.drawString(54, y, line)
+            y -= LEAD
+        y -= LEAD * 0.4
+    c.showPage()
+    c.save()
+
+
 def main(out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
     draw_doc(out / "dino_v1.pdf", "DINO-like: Self-Distillation with No Labels (fixture v1)",
@@ -133,6 +169,7 @@ def main(out: Path) -> None:
     draw_doc(out / "byol.pdf", "BYOL-like: Bootstrap Your Own Latent (fixture)",
              [[P_BYOL_1, P_BYOL_2], [P_BYOL_3]])
     draw_reading_fixtures(out)
+    draw_citations_fixture(out)
     print("fixtures written to", out.resolve())
 
 

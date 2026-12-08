@@ -53,7 +53,6 @@ test("AC01,02,04,11,12：閱讀位置、選取工具、詞庫、三模式與可�
       return reader && restored ? Math.abs(restored.y - reader.y - 16) : Infinity;
     }).toBeLessThan(2);
 
-    await page.getByRole("button", { name: "選字", exact: true }).click();
     const word = page.locator('[data-page-index="1"] .textLayer').getByText("momentum encoder", { exact: true }).first();
     await word.scrollIntoViewIfNeeded();
     const wordBox = (await word.boundingBox())!;

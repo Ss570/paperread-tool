@@ -9,7 +9,7 @@ import { useStored } from "./workspaceState";
 import { CodexStatus } from "./components/CodexStatus";
 import { CardPanel, type MessageFocus } from "./components/CardPanel";
 import { isWordLike, type Rect } from "./pdf/geometry";
-import { EXTRACTOR, extractText, Reader, type Focus, type MarkSpec, type ReaderTool, type ReadingTarget, type Selection, type ZoomPoint } from "./pdf/Reader";
+import { EXTRACTOR, extractText, Reader, type Focus, type MarkSpec, type ReadingTarget, type Selection, type ZoomPoint } from "./pdf/Reader";
 
 type Panel =
   | { kind: "none" }
@@ -42,7 +42,6 @@ export default function App() {
   const [cards, setCards] = useState<CardSummary[]>([]);
   const [version, setVersion] = useState<Version | null>(null);
   const [anchors, setAnchors] = useState<Anchor[]>([]);
-  const [tool, setTool] = useState<ReaderTool>("hand");
   const [scale, setScale] = useState(1.1);
   const [viewportWidth, setViewportWidth] = useState(window.innerWidth);
   const [layout, setLayout] = useStored("paperread-layout-v2", { left: 0.16, right: 0.4, library: true, workspace: true });
@@ -471,14 +470,6 @@ export default function App() {
         <span className="spacer" />
         {version && (
           <div className="toolbar-group" aria-label="PDF 檢視">
-            <div role="group" aria-label="PDF 操作工具" className="reader-tools segmented">
-              {(["hand", "text"] as const).map((mode) => (
-                <button key={mode} type="button" aria-pressed={tool === mode} onClick={() => {
-                  if (tool !== mode) closeSelection();
-                  setTool(mode);
-                }}>{mode === "hand" ? "手形" : "選字"}</button>
-              ))}
-            </div>
             <div className="zoom-group">
               <button className="icon" onClick={() => changeView(stepZoom(scale, -1), rotation)} aria-label="縮小" data-testid="zoom-out">－</button>
               <span className="zoom-value" data-testid="zoom">{Math.round(scale * 100)}%</span>
@@ -577,7 +568,7 @@ export default function App() {
         {!hasText && <div className="status" role="status">這份 PDF 沒有可選取的文字層，可閱讀原頁面。尚未支援 OCR。</div>}
         {status && <div className="status" data-testid="status">{status}</div>}
         {version ? (
-          <Reader key={version.id} tool={tool} fileUrl={api.fileUrl(version.id)} scale={scale} rotation={rotation} marks={marks} focus={focus}
+          <Reader key={version.id} fileUrl={api.fileUrl(version.id)} scale={scale} rotation={rotation} marks={marks} focus={focus}
                   target={target} onWheelZoom={wheelZoom} onActivate={activateAnchors} onPosition={remember} onTextAvailability={setHasText}
                   onSelection={setSel} onDocument={onDocument}
                   onEmptySelection={() => setStatus("沒有可用的選段，請選取 PDF 文字。")} />

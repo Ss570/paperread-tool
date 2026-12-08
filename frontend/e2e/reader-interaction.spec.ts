@@ -160,7 +160,6 @@ test("R2 第二頁 Ctrl＋滾輪縮放，放開 Ctrl 後恢復捲頁", async ({ 
   };
   await expect.poll(displacement).toBeLessThan(3);
   await expect(pageNumber).toHaveValue("2");
-  await page.getByRole("button", { name: "選字", exact: true }).click();
   await page.mouse.move(x, y);
   await ctrlWheel(100);
   await expect(zoom).toHaveText("150%");
@@ -244,7 +243,6 @@ test("R3 點跨行原文開卡，空白、拖選及重疊各自處理", async ({
   await page.mouse.click(centerX, (first.y + first.height + last.y) / 2);
   await expect(workspace).toHaveAttribute("aria-expanded", "false");
 
-  await page.getByRole("button", { name: "選字", exact: true }).click();
   await page.mouse.move(first.x + 3, first.y + first.height / 2);
   await expect(pdf).toHaveAttribute("title", "Published note");
   expect(await page.evaluate(({ x, y }) => getComputedStyle(document.elementFromPoint(x, y)!).cursor,
@@ -299,27 +297,27 @@ test("R3 點跨行原文開卡，空白、拖選及重疊各自處理", async ({
   await expect(pageNumber).toHaveValue("2");
 });
 
-test("R4 預設手形可抓移雙軸，放開、取消與切回選字", async ({ page, context, readerServer }) => {
+test("R4 手形／選字已合併：空白處拖曳可雙軸抓移，文字處拖曳則選取，可取消", async ({ page, context, readerServer }) => {
   await page.setViewportSize({ width: 1030, height: 850 });
   const { version, reader, workspace } = await openPageTwo(page, readerServer.url);
   const a = await addCard(page, readerServer.url, version, "Pan anchor");
   await page.reload();
-  const hand = page.getByRole("button", { name: "手形", exact: true });
-  const textTool = page.getByRole("button", { name: "選字", exact: true });
-  await expect(hand).toHaveAttribute("aria-pressed", "true");
   await workspace.click();
   for (let i = 0; i < 3; i++) await page.getByTestId("zoom-in").click();
   const pdf = page.locator(SECOND_PAGE);
   await expect.poll(async () => (await pdf.boundingBox())?.width).toBeCloseTo(1040.4, 0);
-  const glyph = pdf.locator(".textLayer").getByText("momentum encoder", { exact: true }).first();
   const readingBox = (await reader.boundingBox())!;
-  const original = (await glyph.boundingBox())!;
-  expect((await pdf.boundingBox())!.height).toBeGreaterThan(readingBox.height);
+  const pdfBox = (await pdf.boundingBox())!;
+  expect(pdfBox.height).toBeGreaterThan(readingBox.height);
   const offsets = () => reader.evaluate((el) => [el.scrollLeft, el.scrollTop]);
-  const start = await offsets();
-  const x = original.x + original.width / 2, y = original.y + original.height / 2;
   const cursor = (x: number, y: number) => page.evaluate(([px, py]) =>
     getComputedStyle(document.elementFromPoint(px, py)!).cursor, [x, y]);
+  const selection = () => page.evaluate(() => window.getSelection()?.toString() ?? "");
+
+  // 頁面文字只在頂端幾行（這份測試用的 fixture），往下一段距離必為空白區，但仍在可視範圍內。
+  const x = pdfBox.x + pdfBox.width / 2, y = pdfBox.y + 220;
+
+  const start = await offsets();
   await page.mouse.move(x, y);
   expect(await cursor(x, y)).toBe("grab");
   await page.mouse.down();
@@ -327,24 +325,27 @@ test("R4 預設手形可抓移雙軸，放開、取消與切回選字", async ({
   expect(await cursor(x, y)).toBe("grabbing");
   await page.mouse.move(x - 65, y - 80, { steps: 12 });
   expect(await offsets()).toEqual([start[0] + 65, start[1] + 80]);
-  const moved = (await glyph.boundingBox())!;
-  expect(moved.x).toBeCloseTo(original.x - 65, 0);
-  expect(moved.y).toBeCloseTo(original.y - 80, 0);
   await page.mouse.move(x, y, { steps: 12 });
   await page.mouse.up();
   await expect(reader).not.toHaveAttribute("data-grabbing");
   expect(await offsets()).toEqual(start);
+  expect(await selection()).toBe("");
 
+  // 拖過有字的錨點標記：優先選取文字，不會誤觸發抓移或開卡。
   const first = pdf.locator(`[data-mark="${a.sources[0].anchor_id}"]`).first();
   const marked = (await first.boundingBox())!;
   const markX = marked.x + marked.width / 2, markY = marked.y + marked.height / 2;
   await page.mouse.move(markX, markY);
+  expect(await cursor(markX, markY)).toBe("pointer");
   await page.mouse.down();
   await page.mouse.move(markX - 30, markY - 45, { steps: 8 });
   await page.mouse.up();
-  await expect(workspace).toHaveAttribute("aria-expanded", "false");
   await expect(reader).not.toHaveAttribute("data-grabbing");
+  await expect(workspace).toHaveAttribute("aria-expanded", "false");
+  expect(await selection()).not.toBe("");
+  await page.keyboard.press("Escape");
 
+  // 放開、取消與失焦都能結束抓移手勢（起點維持在空白處）。
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 45, readingBox.y - 18, { steps: 10 });
@@ -377,14 +378,14 @@ test("R4 預設手形可抓移雙軸，放開、取消與切回選字", async ({
     await cdp.detach();
   }
 
+  // 單純點擊（無拖曳）仍可開卡，不需要切換任何工具。
   await first.scrollIntoViewIfNeeded();
   const current = (await first.boundingBox())!;
   await page.mouse.click(current.x + current.width / 2, current.y + current.height / 2);
   await expect(page.locator(".card-panel")).toHaveAttribute("data-card-id", a.id);
   await workspace.click();
-  await textTool.focus();
-  await page.keyboard.press("Space");
-  await expect(textTool).toHaveAttribute("aria-pressed", "true");
+
+  // 跨行拖選文字：直接選取即可翻譯，再由邊界按鈕跳回卡片。
   await first.scrollIntoViewIfNeeded();
   const last = pdf.locator(`[data-mark="${a.sources[0].anchor_id}"]`).last();
   const f = (await first.boundingBox())!, l = (await last.boundingBox())!;

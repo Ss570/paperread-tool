@@ -4,6 +4,7 @@ import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { buildPageText, trimOffsets, type Rect } from "./geometry";
 import type { ReadingPosition } from "../api";
 import { PdfPage, rangeFromOffsets, rectsFromOffsets, type Mark, type Registry } from "./PdfPage";
+import { buildCitationIndex, type CitationTarget } from "./citations";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -25,7 +26,6 @@ export interface ZoomPoint {
 }
 
 export type ReadingTarget = ReadingPosition & { nonce: number; point?: ZoomPoint };
-export type ReaderTool = "hand" | "text";
 
 interface PanGesture {
   pointerId: number;
@@ -44,7 +44,6 @@ export interface MarkSpec {
 }
 
 interface Props {
-  tool: ReaderTool;
   fileUrl: string;
   scale: number;
   rotation: number;
@@ -71,7 +70,7 @@ export async function extractText(doc: PDFDocumentProxy) {
   return pages;
 }
 
-export function Reader({ tool, fileUrl, scale, rotation, marks, focus, target, onWheelZoom, onActivate, onPosition, onTextAvailability, onSelection, onEmptySelection, onDocument }: Props) {
+export function Reader({ fileUrl, scale, rotation, marks, focus, target, onWheelZoom, onActivate, onPosition, onTextAvailability, onSelection, onEmptySelection, onDocument }: Props) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [error, setError] = useState<string | null>(null);
   const registry = useRef<Registry>(new Map());
@@ -108,7 +107,6 @@ export function Reader({ tool, fileUrl, scale, rotation, marks, focus, target, o
   }, []);
 
   useEffect(() => {
-    if (tool !== "hand") return;
     const release = (event: globalThis.PointerEvent) => finishPan(false, event.pointerId);
     const cancel = (event: globalThis.PointerEvent) => finishPan(true, event.pointerId);
     const blur = () => finishPan(true);
@@ -127,12 +125,19 @@ export function Reader({ tool, fileUrl, scale, rotation, marks, focus, target, o
       document.removeEventListener("visibilitychange", visibility);
       blur();
     };
-  }, [tool, finishPan]);
+  }, [finishPan]);
+
+  // 手形／選字已合併：有文字的地方維持原生選取，其餘空白處才抓移。
+  function isOverSelectableText(target: Element) {
+    const span = target.closest(".textLayer span, .textLayer br");
+    return !!span?.textContent?.trim();
+  }
 
   function startPan(event: PointerEvent<HTMLDivElement>) {
     if (!event.isPrimary || event.button !== 0) return;
     suppressClick.current = false;
-    if (tool !== "hand" || (event.target as Element).closest("button, a, input")) return;
+    const target = event.target as Element;
+    if (target.closest("button, a, input") || isOverSelectableText(target)) return;
     const node = event.currentTarget;
     // A scroll bar lives outside the scrollport. Leave its native interaction enabled.
     const bounds = node.getBoundingClientRect();
@@ -233,11 +238,65 @@ export function Reader({ tool, fileUrl, scale, rotation, marks, focus, target, o
     };
   }, [doc, pinMargins]);
 
+  // 內文數字引用（如 [12]）點擊後跳到文末對應的參考文獻條目。全部頁面渲染完成後才能掃描到完整文字。
+  const citationIndex = useMemo(() => {
+    if (!doc || registry.current.size !== doc.numPages) return { marks: [], targets: new Map<number, CitationTarget>() };
+    const pages = [...registry.current.values()].sort((a, b) => a.pageIndex - b.pageIndex)
+      .map((e) => ({ pageIndex: e.pageIndex, text: e.map.text }));
+    return buildCitationIndex(pages);
+  }, [doc, renderTick]);
+
+  const citationLookup = useMemo(() => {
+    const map = new Map<string, CitationTarget>();
+    for (const m of citationIndex.marks) {
+      const t = citationIndex.targets.get(m.number);
+      if (t) map.set(m.key, t);
+    }
+    return map;
+  }, [citationIndex]);
+
+  const [citationJump, setCitationJump] = useState<(CitationTarget & { nonce: number }) | null>(null);
+  const lastCitationJump = useRef<number | undefined>(undefined);
+
+  const handleActivate = useCallback((keys: string[]) => {
+    const forwarded: string[] = [];
+    for (const key of keys) {
+      const t = citationLookup.get(key);
+      if (t) setCitationJump({ ...t, nonce: performance.now() });
+      else forwarded.push(key);
+    }
+    if (forwarded.length) onActivate(forwarded);
+  }, [citationLookup, onActivate]);
+
+  useLayoutEffect(() => {
+    const node = scroller.current;
+    if (!node || !doc || !citationJump || !ready() || lastCitationJump.current === citationJump.nonce) return;
+    const entry = registry.current.get(citationJump.pageIndex);
+    if (!entry) return;
+    lastCitationJump.current = citationJump.nonce;
+    const mark = entry.container.querySelector('[data-mark="citation-target"]');
+    (mark ?? entry.container).scrollIntoView({ block: "center", inline: "nearest" });
+    scrolled();
+  }, [doc, citationJump, renderTick, ready, scrolled]);
+
+  // 合併外部標記（錨點／聚焦／選取）與內部計算出的引用標記。
+  const allMarks = useMemo(() => {
+    const list: MarkSpec[] = [...marks, ...citationIndex.marks.map((m) => ({
+      key: m.key, pageIndex: m.pageIndex, rects: [], start: m.start, end: m.end,
+      kind: "citation" as const, interactive: true, hoverTitle: `跳到參考文獻 [${m.number}]`,
+    }))];
+    if (citationJump) {
+      list.push({ key: "citation-target", pageIndex: citationJump.pageIndex, rects: [],
+        start: citationJump.start, end: citationJump.end, kind: "citation-target" });
+    }
+    return list;
+  }, [marks, citationIndex, citationJump]);
+
   // 沒有矩形的標記：在頁面渲染後以偏移計算
   const resolved = useMemo(() => {
     const out = new Map<number, Mark[]>();
     const missingGeometry: { save: (rects: Rect[]) => void; rects: Rect[] }[] = [];
-    for (const m of marks) {
+    for (const m of allMarks) {
       const e = registry.current.get(m.pageIndex);
       // 舊資料可能由修正前的文字層取框。偏移與引文相符時，以目前的文字層重畫。
       const chars = e && !m.utf16 && /[\uD800-\uDBFF]/.test(e.map.text) ? Array.from(e.map.text) : null;
@@ -254,7 +313,7 @@ export function Reader({ tool, fileUrl, scale, rotation, marks, focus, target, o
       out.set(m.pageIndex, list);
     }
     return { pages: out, missingGeometry };
-  }, [marks, renderTick]);
+  }, [allMarks, renderTick]);
 
   useEffect(() => {
     for (const { save, rects } of resolved.missingGeometry) save(rects);
@@ -344,7 +403,7 @@ export function Reader({ tool, fileUrl, scale, rotation, marks, focus, target, o
   if (error) return <div className="reader-error">PDF 載入失敗：{error}</div>;
   if (!doc) return <div className="reader-loading">載入 PDF…</div>;
   return (
-    <div className="reader-scroll" ref={scroller} data-tool={tool} data-grabbing={grabbing || undefined}
+    <div className="reader-scroll" ref={scroller} data-grabbing={grabbing || undefined}
          onPointerDownCapture={startPan} onPointerMoveCapture={movePan}
          onLostPointerCapture={(e) => finishPan(true, e.pointerId)}
          onClickCapture={(e) => {
@@ -353,13 +412,13 @@ export function Reader({ tool, fileUrl, scale, rotation, marks, focus, target, o
              e.stopPropagation();
            }
          }}
-         onMouseUp={tool === "text" ? handleMouseUp : undefined} onScroll={scrolled}
+         onMouseUp={handleMouseUp} onScroll={scrolled}
          tabIndex={0} aria-label="PDF 閱讀區"
-         onKeyUp={(e) => { if (tool === "text" && e.shiftKey && e.key.startsWith("Arrow")) handleMouseUp(); }}
+         onKeyUp={(e) => { if (e.shiftKey && e.key.startsWith("Arrow")) handleMouseUp(); }}
          onMouseDown={(e) => { if (e.detail === 1) onSelection(null); }}>
       {Array.from({ length: doc.numPages }, (_, i) => (
         <PdfPage key={i} doc={doc} pageIndex={i} scale={scale} rotation={rotation} registry={registry.current}
-                 marks={resolved.pages.get(i) ?? []} onRendered={onRendered} onActivate={onActivate} />
+                 marks={resolved.pages.get(i) ?? []} onRendered={onRendered} onActivate={handleActivate} />
       ))}
     </div>
   );

@@ -360,6 +360,9 @@ button.brand-mark:focus-visible { outline: 2px solid var(--accent); outline-offs
 .hl.mark-created { background: #bfdbfe99; }
 .hl.mark-published { background: #bbf7d099; }
 .hl.mark-linked { background: #ddd6feaa; }
+/* 內文引用標籤：細底線提示可點擊，不加底色以免干擾閱讀。 */
+.hl-citation { background: transparent; border-bottom: 1.4px dotted rgba(37, 99, 235, .7); border-radius: 0; }
+.hl-citation-target { background: rgba(37, 99, 235, .16); outline: 2px solid rgba(37, 99, 235, .7); }
 
 .margin-layer { position: absolute; top: 0; bottom: 0; left: -8px; width: 0; z-index: 3; }
 .margin-btn {
@@ -386,18 +389,18 @@ button.brand-mark:focus-visible { outline: 2px solid var(--accent); outline-offs
 .sel-toolbar button:hover:not(:disabled) { background: rgba(255, 255, 255, .12); border-color: transparent; }
 .sel-toolbar button:disabled { opacity: .35; }
 
-/* 手形／選字工具的游標 */
-.reader-scroll[data-tool="hand"],
-.reader-scroll[data-tool="hand"] .textLayer :is(span, br) { cursor: grab; }
-.reader-scroll[data-tool="hand"] .textLayer,
-.reader-scroll[data-tool="hand"] .textLayer :is(span, br) { user-select: none; -webkit-user-select: none; }
-.reader-scroll[data-tool] .pdf-page[data-anchor-hover],
-.reader-scroll[data-tool] .pdf-page[data-anchor-hover] .textLayer :is(span, br) { cursor: pointer; }
+/* 手形／選字已合併：空白處抓移，文字維持原生可選取（cursor: text 由 pdfjs 樣式提供）。 */
+.reader-scroll { cursor: grab; }
+.reader-scroll .pdf-page[data-anchor-hover],
+.reader-scroll .pdf-page[data-anchor-hover] .textLayer :is(span, br) { cursor: pointer; }
 .reader-scroll[data-grabbing],
 .reader-scroll[data-grabbing] .pdf-page,
 .reader-scroll[data-grabbing] button,
 .reader-scroll[data-grabbing] .textLayer :is(span, br),
 .reader-scroll[data-grabbing] .pdf-page[data-anchor-hover] .textLayer :is(span, br) { cursor: grabbing; }
+/* 抓移手勢進行中才暫時關閉選取，避免從空白處拖曳時意外延伸出原生選取。 */
+.reader-scroll[data-grabbing] .textLayer,
+.reader-scroll[data-grabbing] .textLayer :is(span, br) { user-select: none; -webkit-user-select: none; }
 
 /* ---------------------------------------------------------------- 知識工作區（右欄） */
 .side { overflow: auto; background: var(--bg); }

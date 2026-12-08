@@ -66,9 +66,8 @@ async function charBox(i: number, offset: number, reveal = false, p: Page = page
   return b;
 }
 
-/** 用真實滑鼠從第一個字元拖到最後一個字元。 */
+/** 用真實滑鼠從第一個字元拖到最後一個字元（手形／選字已合併，拖過文字即選取）。 */
 async function dragSelect(start: number, end: number, pi = 0) {
-  await page.getByRole("button", { name: "選字", exact: true }).click();
   await charBox(pi, start, true);
   const a = await charBox(pi, start);
   const b = await charBox(pi, end - 1);
@@ -317,7 +316,6 @@ test("C 查詞與翻譯：各自入口、只送出所選內容、原文與繁中
   const w = nth(text, ME, 2) + 3;
   await charBox(0, w, true);
   const b = await charBox(0, w);
-  await page.getByRole("button", { name: "選字", exact: true }).click();
   await page.mouse.dblclick((b.left + b.right) / 2, (b.top + b.bottom) / 2);
   await expect(page.getByTestId("btn-lookup")).toBeEnabled();
   await page.getByTestId("btn-lookup").click();

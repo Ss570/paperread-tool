@@ -16,7 +16,7 @@ export type Registry = Map<number, PageEntry>;
 export interface Mark {
   key: string;
   rects: Rect[];
-  kind: "anchor" | "focus" | "candidate" | "selection";
+  kind: "anchor" | "focus" | "candidate" | "selection" | "citation" | "citation-target";
   label?: string;
   interactive?: boolean;
   title?: string;
@@ -205,7 +205,8 @@ export function PdfPage({ doc, pageIndex, scale, rotation, registry, marks, onRe
       </div>
       <div ref={textRef} className="textLayer" />
       <div className="margin-layer">
-        {drawn.filter(({ mark, rects }) => mark.interactive && rects.length).map(({ mark: m, rects }) => {
+        {/* 引用標籤直接點文字跳轉，不需要在邊界重複一顆按鈕。 */}
+        {drawn.filter(({ mark, rects }) => mark.interactive && rects.length && mark.kind !== "citation").map(({ mark: m, rects }) => {
           const [, t] = rects[0];
           return (
             <button key={m.key} className={`margin-btn margin-${m.kind} ${m.appearance ? `mark-${m.appearance}` : ""}`} style={{ top: t }} onClick={() => onActivate([m.key])}
