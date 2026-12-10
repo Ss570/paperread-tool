@@ -92,6 +92,16 @@ uv run --locked --project backend paperread restore /path/to/backup.zip --data-d
 ./scripts/start.sh --data-dir ./data-restored
 ```
 
+### 跨機同步（選用）
+
+啟動時加上 `--cloud-repo <owner>/<repo>`（或設定環境變數 `PAPERREAD_CLOUD_REPO`），伺服器會在啟動時從這個私有 GitHub repo 拉取最新資料、正常關閉時（Ctrl+C）推送本次異動，讓同一份論文與卡片可以在多台自己的電腦間使用。需要先安裝 [gh CLI](https://cli.github.com/)（`winget install --id GitHub.cli -e`）；第一次執行若還沒登入，終端機會跳出 GitHub 網頁授權提示，repo 不存在的話會自動建立為**私有**。
+
+```sh
+./scripts/start.sh --cloud-repo you/paperread-cloud-data
+```
+
+同步只在伺服器啟動／關閉時發生，不是即時資料庫，因此**同一時間只建議在一台機器上開著用**：兩台機器同時各自做出不同異動再關閉的話，後關的那台會偵測到資料分岔，清楚報錯並跳過同步，不會覆蓋先關那台的資料，但需要手動確認後才會繼續同步。`data/codex-oauth/`（Codex 登入狀態）一律不會進到這個 repo。網路不通或 GitHub 操作失敗時只會印出警告，不會擋住伺服器啟動或關閉。
+
 ## 重現驗收
 
 從專案根目錄執行。Playwright 執行 A–E、讀者與工作區專項、R1–R4 閱讀操作及 OAuth 介面測試，使用臨時資料目錄和連接埠 8765–8770。E2E 明確啟動離線 fake，OAuth 介面測試模擬登入狀態。可用 `E2E_PORT` 改起始連接埠，用 `E2E_SHOTS` 指定紀錄與截圖目錄。

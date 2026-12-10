@@ -20,8 +20,11 @@ function pythonExecutable() {
 export interface Server { url: string; proc: ChildProcess; dataDir: string; port: number }
 
 export async function startServer(dataDir: string, port: number): Promise<Server> {
+  // 測試一律離線、確定性：即使開發者自己的 shell 設了 PAPERREAD_CLOUD_REPO，e2e 也不該連真的 GitHub。
+  const { PAPERREAD_CLOUD_REPO: _unused1, PAPERREAD_CLOUD_BRANCH: _unused2, ...env } = process.env;
   const proc = spawn(pythonExecutable(), ["-m", "app.cli", "serve", "--port", String(port),
-    "--data-dir", dataDir, "--llm", "fake", "--static", DIST], { cwd: BACKEND, stdio: ["ignore", "pipe", "pipe"] });
+    "--data-dir", dataDir, "--llm", "fake", "--static", DIST],
+    { cwd: BACKEND, stdio: ["ignore", "pipe", "pipe"], env });
   let log = "";
   proc.stdout!.on("data", (d) => { log += d; });
   proc.stderr!.on("data", (d) => { log += d; });

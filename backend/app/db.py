@@ -244,6 +244,17 @@ def connect(data_dir: Path) -> sqlite3.Connection:
     return conn
 
 
+def snapshot_to(data_dir: Path, dest: Path) -> None:
+    """用 SQLite 的線上備份 API 取得一致快照，而不是直接複製可能正在寫入的檔案。"""
+    src = sqlite3.connect(db_path(data_dir))
+    dst = sqlite3.connect(dest)
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+
+
 def split_legacy_pdfs(conn: sqlite3.Connection) -> None:
     for paper in rows(conn.execute("SELECT * FROM papers")):
         pdfs = rows(conn.execute(

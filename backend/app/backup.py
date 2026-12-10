@@ -36,13 +36,7 @@ def export_archive(data_dir: Path, out: Path) -> dict:
     with tempfile.TemporaryDirectory() as td:
         snap = Path(td) / db.DB_NAME
         db.init_db(data_dir)
-        src = sqlite3.connect(db.db_path(data_dir))
-        dst = sqlite3.connect(snap)
-        try:
-            src.backup(dst)
-        finally:
-            dst.close()
-            src.close()
+        db.snapshot_to(data_dir, snap)
         conn = sqlite3.connect(snap)
         try:
             counts = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in db.TABLES}

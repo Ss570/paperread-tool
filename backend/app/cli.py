@@ -19,6 +19,9 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--port", type=int, default=8000)
     s.add_argument("--llm", default=os.environ.get("PAPERREAD_LLM", "codex"), choices=["codex", "fake", "anthropic"])
     s.add_argument("--static", default=None, help="前端 dist 目錄（預設 ../frontend/dist）")
+    s.add_argument("--cloud-repo", default=os.environ.get("PAPERREAD_CLOUD_REPO"),
+                   help="選用：<owner>/<repo> 格式，啟動時拉取、關閉時推送到這個私有 GitHub repo")
+    s.add_argument("--cloud-branch", default=os.environ.get("PAPERREAD_CLOUD_BRANCH", "main"))
 
     m = sub.add_parser("migrate", help="升級資料庫 schema")
     m.add_argument("--data-dir", default=os.environ.get("PAPERREAD_DATA", "data"))
@@ -38,14 +41,22 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     if a.cmd == "serve":
         import uvicorn
+        from . import cloud_sync
         from .llm import make_provider
         from .main import create_app
 
         if a.host not in {"127.0.0.1", "localhost"}:
             ap.error("閱讀器只支援本機 loopback。請使用 --host 127.0.0.1。")
+        repo_url = cloud_sync.ensure_github(a.cloud_repo) if a.cloud_repo else None
+        if repo_url:
+            cloud_sync.sync_pull(Path(a.data_dir), repo_url, a.cloud_branch)
         app = create_app(a.data_dir, make_provider(a.llm, data_dir=Path(a.data_dir)), a.static)
         print(f"Paper Reader: http://{a.host}:{a.port}  資料目錄={Path(a.data_dir).resolve()}  LLM={a.llm}")
-        uvicorn.run(app, host=a.host, port=a.port)
+        try:
+            uvicorn.run(app, host=a.host, port=a.port)
+        finally:
+            if repo_url:
+                cloud_sync.sync_push(Path(a.data_dir), repo_url, a.cloud_branch)
     elif a.cmd == "migrate":
         from . import db
 
