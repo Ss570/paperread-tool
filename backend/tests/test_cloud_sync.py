@@ -1,8 +1,6 @@
 """測試 cloud_sync.py 的推拉邏輯。用本機 bare repo 當假遠端，不碰真實網路／GitHub／gh。
 
-`ensure_github`（登入 gh、自動建私有 repo）需要真實 GitHub 帳號與瀏覽器授權，
-無法在自動化測試裡跑，留給 README 描述的手動驗證步驟。這裡只測 sync_pull/sync_push
-這段「內容同步」邏輯：第一次 push、第二台機器 pull、上次沒關乾淨、真的分岔、沒有異動。
+內容同步使用本機假遠端，可見性檢查使用 gh 替身。
 """
 
 from __future__ import annotations
@@ -56,12 +54,25 @@ def _paper_titles(path: Path) -> list[str]:
         conn.close()
 
 
-def _remote_files(remote_url: str, tmp_path: Path, branch: str = "main") -> list[str]:
+def _remote_files(tmp_path: Path, branch: str = "main") -> list[str]:
     """列出假遠端目前 branch 下所有追蹤的檔案路徑。"""
-    bare = Path(remote_url.removeprefix("file:///"))
+    bare = tmp_path / "remote.git"
     r = subprocess.run(["git", "--git-dir", str(bare), "ls-tree", "-r", branch, "--name-only"],
                        check=True, capture_output=True, text=True)
     return r.stdout.splitlines()
+
+
+@pytest.mark.parametrize("visibility,accepted", [("PRIVATE", True), ("PUBLIC", False), ("INTERNAL", False)])
+def test_only_private_github_repositories_are_accepted(monkeypatch, visibility, accepted):
+    monkeypatch.setattr(cloud_sync.shutil, "which", lambda _: "gh")
+
+    def gh(*args, **_):
+        return subprocess.CompletedProcess(args, 0, visibility if args[:2] == ("repo", "view") else "")
+
+    monkeypatch.setattr(cloud_sync, "_gh", gh)
+    url = cloud_sync.ensure_github("example/reader-data")
+    assert (url == "https://github.com/example/reader-data.git") is accepted
+    assert cloud_sync.github_repo_is_private("example/reader-data") is accepted
 
 
 def test_first_push_excludes_codex_oauth(tmp_path):
@@ -72,7 +83,7 @@ def test_first_push_excludes_codex_oauth(tmp_path):
 
     cloud_sync.sync_push(a, remote)
 
-    files = _remote_files(remote, tmp_path)
+    files = _remote_files(tmp_path)
     assert db.DB_NAME in files
     assert ".gitignore" in files
     assert not any(f.startswith("codex-oauth/") for f in files)
@@ -84,7 +95,6 @@ def test_second_machine_pulls_first_machines_data(tmp_path):
     cloud_sync.sync_push(a, remote)
 
     b = tmp_path / "machine-b"
-    b.mkdir()
     cloud_sync.sync_pull(b, remote)
 
     assert _paper_titles(b) == ["Paper One"]

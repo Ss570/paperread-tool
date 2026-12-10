@@ -56,7 +56,10 @@ def main(argv: list[str] | None = None) -> int:
             uvicorn.run(app, host=a.host, port=a.port)
         finally:
             if repo_url:
-                cloud_sync.sync_push(Path(a.data_dir), repo_url, a.cloud_branch)
+                if cloud_sync.github_repo_is_private(a.cloud_repo):
+                    cloud_sync.sync_push(Path(a.data_dir), repo_url, a.cloud_branch)
+                else:
+                    print("[雲端同步] 無法確認 GitHub repo 為私有，略過推送。")
     elif a.cmd == "migrate":
         from . import db
 

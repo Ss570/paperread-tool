@@ -42,6 +42,18 @@ def _gh(*args: str, check: bool = True) -> subprocess.CompletedProcess:
     return _run(["gh", *args], cwd=Path.cwd(), check=check)
 
 
+def _repo_visibility(owner_repo: str) -> subprocess.CompletedProcess:
+    return _gh("repo", "view", owner_repo, "--json", "visibility", "--jq", ".visibility", check=False)
+
+
+def github_repo_is_private(owner_repo: str) -> bool:
+    try:
+        view = _repo_visibility(owner_repo)
+        return view.returncode == 0 and view.stdout.strip() == "PRIVATE"
+    except OSError:
+        return False
+
+
 def ensure_github(owner_repo: str) -> str | None:
     """確認已登入 GitHub、對應 repo 存在（不存在就建私有的）。回傳可用的 clone URL，任何一步失敗回傳 None。"""
     if shutil.which("gh") is None:
@@ -55,13 +67,18 @@ def ensure_github(owner_repo: str) -> str | None:
                 _warn("GitHub 登入未完成，略過雲端同步。")
                 return None
         _gh("auth", "setup-git", check=False)
-        if _gh("repo", "view", owner_repo, check=False).returncode != 0:
+        view = _repo_visibility(owner_repo)
+        if view.returncode != 0:
             _warn(f"GitHub 上還沒有 {owner_repo}，建立私有 repo 中…")
             create = _gh("repo", "create", owner_repo, "--private",
                          "--description", "PaperReadTool 雲端資料庫", check=False)
             if create.returncode != 0:
                 _warn(f"建立 GitHub repo 失敗：{create.stderr.strip()}")
                 return None
+            view = _repo_visibility(owner_repo)
+        if view.returncode != 0 or view.stdout.strip() != "PRIVATE":
+            _warn("無法確認 GitHub repo 為私有，略過雲端同步。")
+            return None
         return f"https://github.com/{owner_repo}.git"
     except (OSError, subprocess.CalledProcessError) as exc:
         _warn(f"呼叫 gh CLI 失敗：{exc}")
@@ -76,6 +93,7 @@ def _ensure_gitignore(data_dir: Path) -> None:
 
 def _ensure_repo(data_dir: Path, repo_url: str) -> None:
     """確保 data_dir 是個 git repo，且 origin 指向目前設定的 repo_url（換過 --cloud-repo 也會跟著更新）。"""
+    data_dir.mkdir(parents=True, exist_ok=True)
     if not (data_dir / ".git").exists():
         _git("init", cwd=data_dir)
         _git("remote", "add", "origin", repo_url, cwd=data_dir)
